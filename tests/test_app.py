@@ -4,6 +4,8 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import subprocess
+import sys
 import tempfile
 import tracemalloc
 import unittest
@@ -188,6 +190,21 @@ class AppTest(unittest.TestCase):
             self.fails("update", "--id", tx_id, "--amount", "1")
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(list(self.data.glob(".*.tmp")), [])
+
+    def test_data_survives_restart(self) -> None:
+        """명령마다 파이썬을 새로 띄워, 메모리가 아니라 파일에 남았는지 확인한다."""
+        def fresh(*argv: str) -> str:
+            result = subprocess.run(
+                [sys.executable, "-X", "utf8", "-m", "budget_app", "--data-dir", str(self.data), *argv],
+                cwd=EXAMPLE.parent.parent, capture_output=True, encoding="utf-8", check=True)
+            return result.stdout
+
+        fresh("category", "add", "gift")
+        fresh("budget", "set", "--month", "2024-01", "--amount", "500000")
+        fresh("import", "--from", str(EXAMPLE))
+        self.assertIn("- gift", fresh("category", "list"))
+        self.assertIn("TX-000005", fresh("list"))
+        self.assertIn("43.0%", fresh("summary", "--month", "2024-01"))
 
     def test_corrupted_line_stops_instead_of_losing_data(self) -> None:
         tx_id = self.add()
